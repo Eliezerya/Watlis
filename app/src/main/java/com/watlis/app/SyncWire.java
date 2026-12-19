@@ -23,7 +23,7 @@ public final class SyncWire {
     public SyncWire(InputStream input, OutputStream output) { this.input = new DataInputStream(input); this.output = new DataOutputStream(output); }
     public void send(String type, JSONObject value) throws IOException, JSONException {
         byte[] plain = new JSONObject().put("type", type).put("value", value).toString().getBytes(StandardCharsets.UTF_8);
-        if (plain.length > MAX_PLAIN) throw new IOException("This collection exceeds the 16 MB Bluetooth sync limit. Use a JSON backup to transfer it.");
+        if (plain.length > MAX_PLAIN) throw new IOException("This collection exceeds the 16 MB sync limit. Use a JSON backup to transfer it.");
         ByteArrayOutputStream buffer = new ByteArrayOutputStream();
         try (GZIPOutputStream gzip = new GZIPOutputStream(buffer)) { gzip.write(plain); }
         byte[] bytes = buffer.toByteArray();

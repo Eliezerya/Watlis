@@ -45,7 +45,7 @@ public final class SyncEngine {
     public SyncDocument capture() {
         return db.runInTransaction(() -> {
             SyncDocument doc = capture(repo.exportForSync());
-            if (doc.records.size() > SyncDocument.MAX_RECORDS) throw new IllegalArgumentException("Collection exceeds the Bluetooth sync record limit. Use Export / Import data instead.");
+            if (doc.records.size() > SyncDocument.MAX_RECORDS) throw new IllegalArgumentException("Collection exceeds the sync record limit. Use Export / Import data instead.");
             return doc;
         });
     }

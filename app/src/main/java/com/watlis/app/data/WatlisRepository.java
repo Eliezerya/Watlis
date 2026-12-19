@@ -425,7 +425,7 @@ public class WatlisRepository {
                 }
                 o.put("progressHistory", history);
                 bytes += o.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8).length;
-                if (bytes > maxBytes) throw new IllegalArgumentException("This collection exceeds the 16 MB Bluetooth sync limit. Use Export / Import data instead.");
+                if (bytes > maxBytes) throw new IllegalArgumentException("This collection exceeds the 16 MB sync limit. Use Export / Import data instead.");
                 mediaArr.put(o);
             }
             root.put("media", mediaArr);

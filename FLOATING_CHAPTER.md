@@ -10,7 +10,11 @@ The floating control shows only **− | Chapter and number | +**. Episode-based 
 
 - **+ / −:** immediately change progress by one. Decimal progress is preserved (24.5 → 25.5), and progress never goes below zero.
 - **Tap the middle:** return to this title's Detail page and close the floating control.
-- **Drag:** move the control. Its position is remembered and kept within the screen edges.
+- **Drag inside:** move the control. Its position is remembered and kept within the screen edges.
+- **Pinch with two fingers:** shrink or enlarge it. The number and controls adapt to the available space.
+- **Drag any edge/corner:** adjust width and height separately. A taller window stacks − / number / + vertically; a wider window uses a horizontal row. Buttons stay square and centered, not stretched into bars.
+- **Very small mode:** minimum dimensions are 96 × 32dp horizontally or 32 × 96dp vertically. Pinching preserves the current proportions, so use an edge to reach a different shape. The Chapter/Episode label hides when space is tight; the number remains. Tiny controls have smaller tap targets: enlarge the window if taps are difficult.
+- **Reopen:** window size, shape and position are remembered on this device and clamped to the available screen after rotation.
 - **Hold the middle:** close it without reopening Watlis. The ongoing notification also has a Close action.
 - **Undo:** open Detail → History → Undo latest change, or use the existing Recently updated menu. Floating changes use the same history and stale-Undo protection as ordinary progress changes.
 
@@ -19,6 +23,7 @@ Only one title floats at a time. Choosing another title replaces the control. If
 ## Safety and performance
 
 - Taps are serialized on a worker thread and read the latest stored progress. Each progress change and its history entry commit in one database transaction.
+- Edge drags and two-finger gestures cancel pending button taps/long-presses. Lifting one finger after pinching does not update progress or open Detail. Resizing only changes window geometry, never history.
 - The display updates optimistically; a failed write refreshes the stored value and shows an error. Already accepted taps finish before a normal Close/middle action.
 - The control watches changes to its selected record, including edits, deletion and restored data. A missing or replaced title closes the control instead of recreating it.
 - No new database migration or runtime dependency. The floating service does not load covers, characters, the entire library, or old history. No network calls, polling loop, wake lock, boot receiver or automatic restart.

@@ -33,6 +33,7 @@ public final class FloatingChapterService extends Service {
     private WindowManager windows;
     private Context windowContext;
     private WindowManager.LayoutParams layout;
+    private FloatingWindowBounds resizeStart;
     private FloatingChapterView view;
     private FloatingChapterStore.State state;
     private ResultReceiver ready;
@@ -135,45 +136,69 @@ public final class FloatingChapterService extends Service {
             @Override public void drag(float dx, float dy, boolean finished) {
                 if (!attached) return;
                 layout.x += Math.round(dx); layout.y += Math.round(dy); clamp();
-                try { windows.updateViewLayout(view, layout); } catch (RuntimeException error) { fail(error, R.string.floating_failed); }
+                updateWindow();
+                if (finished) rememberPosition();
+            }
+            @Override public void beginResize() { resizeStart = currentBounds(); }
+            @Override public void resize(int edges, float dx, float dy, boolean finished) {
+                if (!attached || resizeStart == null) return;
+                applyBounds(resizeStart.edge(edges, dx, dy, availableBounds(), density())); updateWindow();
+                if (finished) rememberPosition();
+            }
+            @Override public void scale(float factor, boolean finished) {
+                if (!attached || resizeStart == null) return;
+                applyBounds(resizeStart.scale(factor, availableBounds(), density())); updateWindow();
                 if (finished) rememberPosition();
             }
         });
-        layout = new WindowManager.LayoutParams(dp(248), WindowManager.LayoutParams.WRAP_CONTENT,
+        layout = new WindowManager.LayoutParams(dp(248), dp(64),
                 WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
                 WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                         | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN, PixelFormat.TRANSLUCENT);
         layout.gravity = Gravity.TOP | Gravity.LEFT;
         layout.setFitInsetsTypes(0); layout.setTitle(getString(R.string.floating_controls));
         restorePosition(); windows.addView(view, layout); attached = true;
-        view.post(() -> { if (attached) { clamp(); windows.updateViewLayout(view, layout); } });
+        view.post(() -> { if (attached) { clamp(); updateWindow(); } });
     }
     private Rect safeArea() {
         WindowMetrics metrics = windows.getCurrentWindowMetrics(); Rect bounds = new Rect(metrics.getBounds());
         Insets insets = metrics.getWindowInsets().getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
         bounds.inset(insets.left + dp(8), insets.top + dp(8), insets.right + dp(8), insets.bottom + dp(8)); return bounds;
     }
-    private int height() { return view != null && view.getHeight() > 0 ? view.getHeight() : dp(72); }
+    private float density() { return getResources().getDisplayMetrics().density; }
+    private FloatingWindowBounds currentBounds() { return new FloatingWindowBounds(layout.x, layout.y, layout.width, layout.height); }
+    private FloatingWindowBounds availableBounds() {
+        Rect area = safeArea(); return new FloatingWindowBounds(area.left, area.top, area.width(), area.height());
+    }
+    private void applyBounds(FloatingWindowBounds bounds) {
+        layout.x = Math.round(bounds.x); layout.y = Math.round(bounds.y);
+        layout.width = Math.round(bounds.width); layout.height = Math.round(bounds.height);
+        view.fitWindow(layout.width, layout.height);
+    }
+    private void updateWindow() {
+        try { windows.updateViewLayout(view, layout); } catch (RuntimeException error) { fail(error, R.string.floating_failed); }
+    }
     private void clamp() {
-        Rect area = safeArea(); layout.width = Math.min(dp(248), area.width());
-        layout.x = Math.max(area.left, Math.min(layout.x, area.right - layout.width));
-        layout.y = Math.max(area.top, Math.min(layout.y, area.bottom - height()));
+        applyBounds(currentBounds().fit(availableBounds(), density()));
     }
     private void restorePosition() {
         Rect area = safeArea(); SharedPreferences prefs = getSharedPreferences("floating_controls", MODE_PRIVATE);
-        layout.width = Math.min(dp(248), area.width());
+        layout.width = Math.round(prefs.getFloat("widthDp", 248) * density());
+        layout.height = Math.round(prefs.getFloat("heightDp", 64) * density());
+        clamp();
         layout.x = area.left + Math.round(Math.max(0, area.width() - layout.width) * prefs.getFloat("x", 1f));
-        layout.y = area.top + Math.round(Math.max(0, area.height() - height()) * prefs.getFloat("y", .3f)); clamp();
+        layout.y = area.top + Math.round(Math.max(0, area.height() - layout.height) * prefs.getFloat("y", .3f)); clamp();
     }
     private void rememberPosition() {
         Rect area = safeArea();
         getSharedPreferences("floating_controls", MODE_PRIVATE).edit()
                 .putFloat("x", (layout.x - area.left) / (float) Math.max(1, area.width() - layout.width))
-                .putFloat("y", (layout.y - area.top) / (float) Math.max(1, area.height() - height())).apply();
+                .putFloat("y", (layout.y - area.top) / (float) Math.max(1, area.height() - layout.height))
+                .putFloat("widthDp", layout.width / density()).putFloat("heightDp", layout.height / density()).apply();
     }
     @Override public void onConfigurationChanged(Configuration configuration) {
         super.onConfigurationChanged(configuration);
-        if (attached) { restorePosition(); windows.updateViewLayout(view, layout); }
+        if (attached) { restorePosition(); updateWindow(); }
     }
     /** A queue barrier ensures accepted taps finish before closing or opening Detail. */
     private void finish(boolean open) {

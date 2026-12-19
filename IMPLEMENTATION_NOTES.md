@@ -38,9 +38,11 @@ Settings > Import providers supports adding/editing/enabling/disabling/deleting 
 
 Other future feature proposals are documented in `FEATURE_BLUEPRINT.md`; only its Progress history + Undo feature is implemented.
 
-## Bluetooth sync
+## Bluetooth, Wi-Fi and hotspot sync
 
-Settings now opens a dedicated Java Bluetooth sync screen. Users select an already-paired phone/tablet, wait on one side and connect on the other. Secure RFCOMM accepts only the selected bonded device; only the Nearby devices connection permission is requested. There is no discovery service, location permission, internet upload or startup Bluetooth work.
+The top-right Sync icon (and Settings → Sync data) opens the existing Java sync screen, with Wi-Fi / hotspot and Bluetooth tabs and an arrow back button. The main header uses compact spacing and vector icons. Bluetooth users select an already-paired phone/tablet, wait on one side and connect on the other. Secure RFCOMM accepts only the selected bonded device; only the Nearby devices connection permission is requested for Bluetooth. There is no discovery service, location permission, internet upload or startup Bluetooth work.
+
+`LanSyncSession` adds local IPv4 TCP with TLS 1.3 and Android Keystore signing keys. The host displays its address and ephemeral port; the other device enters it. Both users must compare and explicitly confirm a certificate-and-nonce-derived 128-bit code before either collection is captured or shared. A public-CA trust chain is not used for this offline pairing, so checking both screens is essential. Android 17 local-network permission is requested only for this transport, with continuation deferred until the activity resumes. Cancel/leave/timeout closes sockets. The protocol and merge engine below are reused unchanged; switching transport preserves identities and history. See [LOCAL_SYNC.md](LOCAL_SYNC.md).
 
 `SyncDocument` handles portable record identities, vector revisions, explicit deletion/conflict decisions and independently entered duplicate-title review. Media versions include progress and their matching history as one unit. `SyncEngine` normalizes local numeric IDs and image URIs, keeps local originals, preserves backup identities, scopes stored history tokens to their stable title identity, checks for edits made during review and commits collection plus metadata together. Deletion markers survive repeat syncs; automatic highest-chapter/last-wall-clock-wins logic is deliberately not used.
 
@@ -49,6 +51,8 @@ Settings now opens a dedicated Java Bluetooth sync screen. Users select an alrea
 ## Floating chapter controls
 
 Detail and the media three-dot menu now offer **Floating chapter**. After the user grants Android's overlay permission, Watlis minimizes only after a compact charcoal control is ready. It shows minus, chapter/episode with decimal progress, and plus; tap the center to return to Detail, drag to reposition, or hold the center to close. The foreground notification also offers Open/Close. Existing editor drafts are preserved when returning through the floating control.
+
+Two-finger pinch resizes proportionally; dragging edges/corners changes width and height independently. The controls reflow between horizontal and vertical layouts, with square centered buttons, auto-sized text and no label at very small sizes. Compact limits are 96×32dp or 32×96dp. Size/position are stored device-locally and clamped on configuration changes. Gesture arbitration cancels pending clicks/long presses and prevents a remaining pinch finger from accidentally updating progress. Resizing never writes history.
 
 The Java-only service runs only for an explicitly started session. It uses indexed reads for the selected title and the existing transactional progress/history writer on a single worker. Rapid taps are serialized, decreases respect zero, failures refresh persisted progress, stale/replaced targets are rejected, and database invalidation refreshes the control without polling. Returning to the app refreshes the existing snapshot. No schema migration, image loading, new runtime dependency, startup service, wake lock or network work was added. Android can hide overlays on security-sensitive screens; manufacturer/device behavior still needs physical testing. See [FLOATING_CHAPTER.md](FLOATING_CHAPTER.md) for usage and platform requirements.
 
@@ -66,7 +70,16 @@ $adb = 'C:/Users/andel/AppData/Local/Android/Sdk/platform-tools/adb.exe'
 & $adb shell am instrument -w com.watlis.app.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-Verified on September 19, 2026 for floating chapter controls:
+Verified on September 19, 2026 for local-network sync, resized floating controls and header polish:
+
+- Debug/app-test builds and all six local unit tests passed. Lint reports zero errors and 44 warnings: 43 existing warnings plus the custom trust-manager warning for explicit offline certificate pairing. That warning is retained, not suppressed. Peer identity requires comparing the code on both screens; self-signature validation alone is not treated as identity authentication.
+- Full regression: `OK (91 tests)` in 192.539 seconds on Pixel 7 / Android 15, including 89 executed passes and two opt-in live API checks skipped. Output: `app/build/sync-resize-full-tests.txt`. Subsequent permission-return/tab-height polish was built and checked in the targeted UI pass.
+- Five new LAN tests use actual TLS sockets with isolated phone/tablet databases: repeated sync without duplicates, decimal history and Undo, one-sided approval/decline without even capturing collection metadata, private-address validation, changed-key/nonce verification codes and cancellation closing the host port. Existing Bluetooth conflict/rollback/backup tests continue to cover the shared merge protocol.
+- Five geometry unit tests cover all edges, opposite-edge anchors, bounds, minimum dimensions, portrait/landscape switching, extreme values and display/density changes. Real overlay input tests add two-finger pinching, edge resizing, tiny square buttons, no history writes from gestures, saved dimensions after reopening and valid chapter taps afterward.
+- Final APK: all 16 targeted LAN/sync-UI/floating-UI tests passed at 320dp width and font scale 1.3 in 51.224 seconds (`app/build/sync-resize-narrow-tests.txt`). Screenshots were inspected; tabs have equal heights even when text wraps, and tiny/expanded overlay buttons remain square. Restored 1080×2400 / font scale 1.0 afterward.
+- No new runtime dependency, startup service or collection migration. Installed in place without clearing collection data; test fixtures are isolated or removed individually. Physical phone/tablet Wi-Fi/hotspot/Bluetooth interoperability, Android 17 permission behavior, and manufacturer overlay restrictions remain device checks, not emulator guarantees.
+
+Earlier verification on September 19, 2026 for floating chapter controls:
 
 - Debug APK, Android-test APK, local unit test and lint tasks passed. Lint reports zero errors and the same 43 existing warnings; no new runtime dependencies or schema migration.
 - Final full instrumentation run: `OK (82 tests)` in 169.321 seconds on Pixel 7 / Android 15: 80 executed passes and two opt-in live API checks skipped. Output: `app/build/floating-final-tests.txt`.

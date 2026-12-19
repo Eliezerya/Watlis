@@ -1,6 +1,8 @@
 # Bluetooth sync — phone + tablet
 
-Open **Settings → Bluetooth sync** in Watlis on both devices. Both devices need this version of Watlis.
+Open the **top-right Sync icon → Bluetooth** in Watlis on both devices (also available under **Settings → Sync data**). Both devices need this version of Watlis. The arrow at top left returns to the previous screen.
+
+For Wi-Fi or hotspot connections, use the [local-network sync guide](LOCAL_SYNC.md). Both transports share the same conflict, duplicate and recovery rules below; switching between them does not create a separate collection identity.
 
 ## First connection
 

@@ -357,21 +357,33 @@ public class MainActivity extends AppCompatActivity {
         root.setBackgroundColor(BG);
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setPadding(dp(16), dp(8), dp(16), dp(8));
-        TextView button = action(back ? "‹" : "☰", v -> {
+        top.setPadding(dp(20), dp(4), dp(20), dp(4));
+        android.widget.ImageButton button = headerIcon(back ? R.drawable.ic_arrow_back : R.drawable.ic_menu, back ? "Back" : "Open navigation drawer", v -> {
             if (back) navigateBack();
             else drawer.openDrawer(androidx.core.view.GravityCompat.START);
         });
-        button.setTextSize(24);
-        button.setContentDescription(back ? "Back" : "Open navigation drawer");
         top.addView(button, lp(dp(48), dp(48)));
         margin(button, 0, 0, 12, 0);
-        top.addView(title(heading), lp(0, -2, 1));
+        TextView barTitle = title(heading); barTitle.setTextSize(heading.equals("Watlis") ? 18 : 23);
+        top.addView(barTitle, lp(0, -2, 1));
+//        if (nav) {
+//            android.widget.ImageButton sync = headerIcon(R.drawable.ic_sync, "Sync data", v -> bluetoothSync.launch(new android.content.Intent(this, BluetoothSyncActivity.class).putExtra("transport", "wifi")));
+//            sync.setImageTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+//            top.addView(sync, lp(dp(48), dp(48))); margin(sync, 8, 0, 0, 0);
+//        }
         root.addView(top, lp(-1, -2));
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         root.addView(content, lp(-1, 0, 1));
         return root;
+    }
+
+    private android.widget.ImageButton headerIcon(int drawable, String description, View.OnClickListener click) {
+        android.widget.ImageButton button = new androidx.appcompat.widget.AppCompatImageButton(this);
+        button.setImageResource(drawable); button.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT));
+        button.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE); button.setPadding(dp(12), dp(12), dp(12), dp(12));
+        button.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x26FFFFFF), outlined(SURFACE_HIGH, BORDER, 14), null));
+        button.setContentDescription(description); button.setTooltipText(description); button.setOnClickListener(click); return button;
     }
 
     private LinearLayout bottomNav() {
@@ -431,9 +443,9 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout root = shell("Watlis", "", false, true);
         LinearLayout heading = new LinearLayout(this);
         heading.setGravity(Gravity.CENTER_VERTICAL);
-        heading.setPadding(dp(20), dp(20), dp(20), dp(12));
+        heading.setPadding(dp(20), dp(4), dp(20), dp(8));
         TextView h = title("My media");
-        h.setTextSize(28);
+        h.setTextSize(24);
         heading.addView(h, lp(0, -2, 1));
         heading.addView(accentAction("+ Add", v -> showEditor(null)), lp(-2, dp(48)));
         content.addView(heading);
@@ -1673,7 +1685,7 @@ public class MainActivity extends AppCompatActivity {
         content.addView(scroll(page), lp(-1, 0, 1));
         add(page, sectionTitle("Your devices"), 0, 8);
         add(page, muted("Sync your phone and tablet locally. Review conflicts and possible duplicate titles before changing either collection."), 0, 12);
-        add(page, action("Bluetooth sync", v -> bluetoothSync.launch(new android.content.Intent(this, BluetoothSyncActivity.class))), 0, 24);
+        add(page, action("Sync data", v -> bluetoothSync.launch(new android.content.Intent(this, BluetoothSyncActivity.class).putExtra("transport", "wifi"))), 0, 24);
         add(page, sectionTitle("Import providers"), 0, 8);
         add(page, muted("Manage website domains, API bases and chapter/manga endpoints. Compatible JSON APIs only. Imports run only when you tap the link icon in New Media."), 0, 16);
         if (viewModel.importProviders.error() != null)

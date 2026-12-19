@@ -14,6 +14,62 @@ import static org.junit.Assert.*;
 
 @RunWith(AndroidJUnit4.class)
 public class BluetoothSyncUiTest {
+    @Test public void compactHomeHeaderHasTopRightSyncAndArrowReturnsToList() throws Exception {
+        try (ActivityScenario<MainActivity> main = ActivityScenario.launch(MainActivity.class)) {
+            onView(withContentDescription("Sync data")).check(matches(isDisplayed()));
+            onView(withContentDescription("Sync data")).check((view, error) -> {
+                assertNull(error); android.graphics.Rect bounds = new android.graphics.Rect(); view.getGlobalVisibleRect(bounds);
+                float density = view.getResources().getDisplayMetrics().density;
+                assertTrue(bounds.centerX() > view.getResources().getDisplayMetrics().widthPixels * .75f);
+                assertTrue(bounds.height() >= 48 * density - 1);
+            });
+            screenshot("compact-home-header.png");
+            onView(withContentDescription("Sync data")).perform(click());
+            onView(withText("Same Wi-Fi, or your own hotspot")).check(matches(isDisplayed()));
+            int[] tabHeight = {0};
+            onView(withText("Wi-Fi / hotspot")).check((view, error) -> { assertNull(error); tabHeight[0] = view.getHeight(); });
+            onView(withText("Bluetooth")).check((view, error) -> { assertNull(error); assertEquals(tabHeight[0], view.getHeight()); });
+            screenshot("wifi-sync-preview.png");
+            onView(withContentDescription("Back from sync")).perform(scrollTo(), click());
+            onView(withContentDescription("Search your titles")).check(matches(isDisplayed()));
+        }
+    }
+    @Test public void wifiFormRetainsAddressAndHostingCanBeCancelled() throws Exception {
+        android.content.Intent intent = new android.content.Intent(InstrumentationRegistry.getInstrumentation().getTargetContext(), BluetoothSyncActivity.class).putExtra("transport", "wifi");
+        try (ActivityScenario<BluetoothSyncActivity> scenario = ActivityScenario.launch(intent)) {
+            onView(isAssignableFrom(com.google.android.material.textfield.TextInputEditText.class)).perform(scrollTo(), replaceText("8.8.8.8:443"), closeSoftKeyboard());
+            onView(withText("Connect & sync")).perform(scrollTo(), click());
+            onView(withText("Use a private Wi-Fi or hotspot address, not an internet address.")).check(matches(isDisplayed()));
+            onView(isAssignableFrom(com.google.android.material.textfield.TextInputEditText.class)).perform(replaceText("192.168.43.1:45321"), closeSoftKeyboard());
+            scenario.recreate();
+            onView(isAssignableFrom(com.google.android.material.textfield.TextInputEditText.class)).perform(scrollTo()).check(matches(withText("192.168.43.1:45321")));
+            onView(withText("Host a sync")).perform(scrollTo(), click());
+            java.util.List<String> addresses = LanSyncSession.localAddresses();
+            if (addresses.size() > 1) {
+                waitText("Choose Wi-Fi / hotspot address"); onView(withText(addresses.get(0))).perform(click());
+            }
+            long until = System.currentTimeMillis() + 10000;
+            while (System.currentTimeMillis() < until) {
+                try { onView(withText(org.hamcrest.Matchers.startsWith("Waiting for the other device. Enter"))).perform(scrollTo()).check(matches(isDisplayed())); break; }
+                catch (androidx.test.espresso.NoMatchingViewException | AssertionError ignored) { Thread.sleep(80); }
+            }
+            onView(withText(org.hamcrest.Matchers.startsWith("Waiting for the other device. Enter"))).check(matches(isDisplayed()));
+            screenshot("wifi-host-waiting.png");
+            onView(withText("Cancel sync")).perform(scrollTo(), click());
+            onView(withText("Bluetooth")).perform(scrollTo(), click());
+            onView(withText("Pair once. Review before applying.")).check(matches(isDisplayed()));
+        }
+    }
+    @Test public void pairingCodeRequiresExplicitConfirmationAndCanBeCancelled() throws Exception {
+        java.util.concurrent.ExecutorService worker = java.util.concurrent.Executors.newSingleThreadExecutor();
+        java.util.concurrent.atomic.AtomicReference<BluetoothSyncActivity> activity = new java.util.concurrent.atomic.AtomicReference<>();
+        try (ActivityScenario<BluetoothSyncActivity> scenario = ActivityScenario.launch(BluetoothSyncActivity.class)) {
+            scenario.onActivity(a -> { activity.set(a); busy(a, true); });
+            java.util.concurrent.Future<Boolean> result = worker.submit(() -> activity.get().verifyPeer("ABCD 1234 EFGH 5678 90AB CDEF 1234 5678"));
+            waitText("Compare security codes"); screenshot("wifi-security-code.png"); assertFalse(result.isDone());
+            onView(withText("Cancel")).perform(click()); assertFalse(result.get(5, java.util.concurrent.TimeUnit.SECONDS));
+        } finally { worker.shutdownNow(); }
+    }
     @Test public void settingsOpensSyncInstructionsAndBackWithoutChangingCollection() throws Exception {
         try (ActivityScenario<MainActivity> main = ActivityScenario.launch(MainActivity.class)) {
             long until = System.currentTimeMillis() + 10000; boolean ready = false;
@@ -23,14 +79,15 @@ public class BluetoothSyncUiTest {
             }
             assertTrue(ready); onView(withContentDescription("Open navigation drawer")).perform(click());
             onView(allOf(withText("Settings"), isClickable())).perform(scrollTo(), click());
-            onView(allOf(withText("Bluetooth sync"), isClickable())).perform(scrollTo(), click());
+            onView(allOf(withText("Sync data"), isClickable())).perform(scrollTo(), click());
+            onView(withText("Bluetooth")).perform(scrollTo(), click());
             onView(withText("Your collection, on both devices")).check(matches(isDisplayed()));
             onView(withText("Pair once. Review before applying.")).check(matches(isDisplayed()));
             screenshot("bluetooth-sync-preview.png");
             onView(withText("Export pre-sync recovery backup")).perform(scrollTo()).check(matches(isDisplayed()));
             screenshot("bluetooth-sync-lower.png");
-            onView(withText("Back to settings")).perform(scrollTo()); screenshot("bluetooth-sync-preview.png");
-            onView(withText("Back to settings")).perform(click());
+            onView(withContentDescription("Back from sync")).perform(scrollTo()); screenshot("bluetooth-sync-preview.png");
+            onView(withContentDescription("Back from sync")).perform(click());
             onView(withText("Your devices")).check(matches(isDisplayed()));
         }
     }
@@ -39,7 +96,7 @@ public class BluetoothSyncUiTest {
             scenario.recreate(); onView(withText("Bluetooth sync")).check(matches(isDisplayed()));
             onView(withText("Show paired devices")).perform(scrollTo()).check(matches(isDisplayed()));
             onView(withText("Export pre-sync recovery backup")).perform(scrollTo()).check(matches(isDisplayed()));
-            onView(withText("Back to settings")).perform(scrollTo()).check(matches(isDisplayed()));
+            onView(withContentDescription("Back from sync")).perform(scrollTo()).check(matches(isDisplayed()));
         }
     }
     @Test public void conflictChoiceAndFinalApprovalAreReadableAndCancelable() throws Exception {
