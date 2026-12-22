@@ -7,9 +7,9 @@ Update Watlis on both devices. Before the first sync, export both collections so
 1. Connect both devices to the **same Wi-Fi**. Alternatively, turn on a **hotspot** on one device in Android settings and connect the other device to it. Internet is not required.
 2. Open Watlis and tap the **Sync icon at the top right → Wi-Fi / hotspot** on both devices. Settings → Sync data also opens this screen.
 3. On one device, tap **Host a sync**. If several addresses are offered, choose the Wi-Fi/hotspot interface shared with your other device.
-4. On the other device, enter the host's exact **address:port** (for example, `192.168.43.1:45321`) and tap **Connect & sync**. Use the address actually shown by Watlis, not this example. A new host session can have a different port.
-5. **Compare every group of the security code on both screens.** Tap **Codes match** on both devices only when the codes are identical. If they differ, cancel. No collection data is shared before both confirmations.
-6. Review competing edits and possible duplicates on the connecting device, then send the result for approval. Review and approve on the host too. Keep both screens open until both report completion.
+4. On the other device, either tap **Scan host QR** and scan **Show connection QR** on the host, or enter the exact **address:port** (for example, `192.168.43.1:45321`) and tap **Connect & sync**. The last endpoint is remembered for the next connection, and the host reuses its previous port when available.
+5. **Security code verification.** By default, compare the security code on both screens and tap **Codes match**. You can tap **Security code: Active** to toggle it to **Security code: OFF (Bypass)**. When turned off, scanning a QR code connects and syncs automatically without stopping for code confirmation.
+6. If there are competing edits or possible duplicates, review them on the connecting device. Non-conflicting data syncs automatically without extra approval screens. Keep both screens open until both report completion.
 
 The back arrow or Cancel sync stops the connection. Leaving the sync screen or rotating the device also cancels it; reconnect to continue. Size/position of floating controls and network/importer settings stay device-local.
 

@@ -69,11 +69,12 @@ final class BluetoothSyncSession implements AutoCloseable {
         else { wire.send("snapshot", local.json()); remote = SyncDocument.parse(wire.receive("snapshot")); }
         reviewDeadline.run();
         if (!waiting) {
+            boolean requiresReview = SyncDocument.needsReview(local, remote, engine.actor());
             SyncDocument merged = review.resolve(local, remote); active.run();
             SyncEngine.validateProposal(local, remote, merged);
-            if (!review.approve(local, remote, merged, false)) throw new IOException("Sync cancelled before applying changes.");
+            if (requiresReview && !review.approve(local, remote, merged, false)) throw new IOException("Sync cancelled before applying changes.");
             active.run(); engine.assertCurrent(local);
-            review.status("Waiting for approval on the other device…");
+            review.status(requiresReview ? "Waiting for conflict approval on the other device…" : "Syncing non-conflicting changes automatically…");
             wire.send("proposal", merged.json());
             JSONObject ready = wire.receive("ready");
             if (!merged.fingerprint().equals(ready.getString("fingerprint"))) throw new IOException("The devices reviewed different data.");
@@ -82,10 +83,14 @@ final class BluetoothSyncSession implements AutoCloseable {
             wire.send("commit", new JSONObject().put("fingerprint", merged.fingerprint()));
             wire.receive("done");
         } else {
-            review.status("Connected. Review conflicts on the device that started sync…");
+            review.status("Connected. Syncing non-conflicting changes automatically…");
             SyncDocument merged = SyncDocument.parse(wire.receive("proposal"));
             SyncEngine.validateProposal(local, remote, merged);
-            if (!review.approve(local, remote, merged, true)) throw new IOException("Sync cancelled before applying changes.");
+            boolean requiresReview = SyncDocument.needsReview(local, remote, engine.actor());
+            if (requiresReview) {
+                review.status("Connected. Review conflicts before applying changes…");
+                if (!review.approve(local, remote, merged, true)) throw new IOException("Sync cancelled before applying changes.");
+            }
             active.run(); engine.assertCurrent(local);
             wire.send("ready", new JSONObject().put("fingerprint", merged.fingerprint()));
             JSONObject commit = wire.receive("commit");

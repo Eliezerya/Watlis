@@ -29,7 +29,9 @@ final class LanSyncSession implements AutoCloseable {
     private volatile boolean closed;
     LanSyncSession(SyncEngine engine, Review review) { this.engine = engine; this.review = review; }
 
-    void run(boolean hosting, String address) throws Exception {
+    void run(boolean hosting, String address) throws Exception { run(hosting, address, 0); }
+
+    void run(boolean hosting, String address, int preferredPort) throws Exception {
         try {
             deadline(60); review.status("Preparing an encrypted local connection…");
             SSLContext tls = tlsContext(); check();
@@ -38,7 +40,13 @@ final class LanSyncSession implements AutoCloseable {
                 InetAddress bind = localAddress(address);
                 SSLServerSocket listener = (SSLServerSocket) tls.getServerSocketFactory().createServerSocket();
                 synchronized (this) { if (closed) { listener.close(); check(); } server = listener; }
-                listener.setReuseAddress(true); listener.bind(new InetSocketAddress(bind, 0), 1); listener.setSoTimeout(60000);
+                listener.setReuseAddress(true);
+                try { listener.bind(new InetSocketAddress(bind, preferredPort > 0 ? preferredPort : 0), 1); }
+                catch (BindException error) {
+                    if (preferredPort <= 0) throw error;
+                    listener.bind(new InetSocketAddress(bind, 0), 1);
+                }
+                listener.setSoTimeout(60000);
                 listener.setEnabledProtocols(new String[]{"TLSv1.3"}); listener.setNeedClientAuth(true);
                 review.listening(bind.getHostAddress() + ":" + listener.getLocalPort());
                 connected = (SSLSocket) listener.accept();

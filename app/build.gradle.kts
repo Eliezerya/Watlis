@@ -42,6 +42,7 @@ dependencies {
     implementation(libs.navigation.fragment)
     implementation(libs.navigation.ui)
     implementation(libs.recyclerview)
+    implementation(libs.zxing.android.embedded)
     implementation(libs.room.runtime)
     annotationProcessor(libs.room.compiler)
     implementation("io.coil-kt:coil:2.7.0")

@@ -10,8 +10,8 @@ For Wi-Fi or hotspot connections, use the [local-network sync guide](LOCAL_SYNC.
 2. Tap **Show paired devices** and allow Nearby devices access when asked.
 3. On the tablet, select **Wait for [your phone]**.
 4. On the phone, select **Connect & sync with [your tablet]**.
-5. Review conflicts and possible duplicates on the phone. Send the result for approval.
-6. Review and approve the result on the tablet. Keep both screens open until completion.
+5. If there are competing edits or possible duplicates, review them on the phone. Non-conflicting data syncs automatically without extra approval screens.
+6. If conflicts were reviewed, approve the result on the tablet. Keep both screens open until completion.
 
 Only the selected paired device is accepted. No account, internet upload, background service, location permission, or in-app discovery is involved. The connection uses secure Bluetooth Classic RFCOMM, following Android's [paired-device permissions](https://developer.android.com/develop/connectivity/bluetooth/bt-permissions) and [socket connection guidance](https://developer.android.com/develop/connectivity/bluetooth/connect-bluetooth-devices).
 
@@ -59,7 +59,7 @@ Importer settings remain device-local. Original external photo files are never d
 - Room migration 7 → 8 only adds `sync_state`; it does not recreate existing collection tables or seed media.
 - Vector counters detect causality/concurrent edits, independent of wall-clock time. Missing items and explicit deletions are distinct.
 - Apply checks that the local snapshot is still current, validates progress/history together, and commits collection plus sync metadata in one Room transaction. A failed validation rolls back all database changes. Thumbnails are immutable app-owned files; a failed import can leave an unused thumbnail, not overwrite an existing original.
-- Two separate devices cannot share a single database transaction. Both approve before either applies, but a radio failure can leave only one committed. Retrying is the recovery mechanism; the UI never calls an interrupted session successful.
+- Two separate devices cannot share a single database transaction. Clean merges apply automatically; when conflicts exist, the connecting device resolves them and the receiving device gives the final approval. A radio failure can still leave only one device committed. Retrying is the recovery mechanism; the UI never calls an interrupted session successful.
 
 ## Testing before relying on it
 

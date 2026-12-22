@@ -122,6 +122,40 @@ public final class SyncDocument {
     }
     public static JSONObject copy(JSONObject object) throws JSONException { return new JSONObject(object.toString()); }
 
+    /** Returns whether this pair needs a human decision before it can be synchronized. */
+    public static boolean needsReview(SyncDocument here, SyncDocument there, String actor) {
+        Plan plan = new Plan(here, there, actor);
+        return !plan.conflicts.isEmpty() || plan.nextDuplicate(new java.util.HashSet<>()) != null;
+    }
+
+    /** Returns only the stable record identities involved in the supplied conflict resolution. */
+    public static java.util.Set<String> conflictKeys(SyncDocument here, SyncDocument there, SyncDocument merged, String actor) {
+        Plan plan = new Plan(here, there, actor);
+        java.util.Set<String> keys = new TreeSet<>();
+        while (!plan.conflicts.isEmpty()) {
+            Conflict conflict = plan.conflicts.get(0);
+            Record chosen = merged.records.get(conflict.here.key);
+            if (chosen == null) throw new IllegalArgumentException("Incomplete conflict proposal.");
+            int choice = chosen.hash().equals(conflict.here.hash()) ? 0 : chosen.hash().equals(conflict.there.hash()) ? 1 : -1;
+            if (choice < 0) throw new IllegalArgumentException("Invalid conflict proposal.");
+            keys.add(conflict.here.key); plan.choose(conflict, choice);
+        }
+        java.util.Set<String> keptSeparate = new java.util.HashSet<>(); Conflict duplicate;
+        while ((duplicate = plan.nextDuplicate(keptSeparate)) != null) {
+            keys.add(duplicate.here.key); keys.add(duplicate.there.key);
+            Record a = merged.records.get(duplicate.here.key), b = merged.records.get(duplicate.there.key);
+            boolean aLive = a != null && !a.deleted(), bLive = b != null && !b.deleted();
+            int choice = aLive && bLive ? 2 : aLive ? 0 : bLive ? 1 : -1;
+            if (choice < 0) throw new IllegalArgumentException("Invalid duplicate proposal.");
+            if (choice == 2) {
+                keptSeparate.add(duplicate.here.key + duplicate.there.key);
+                keptSeparate.add(duplicate.there.key + duplicate.here.key);
+            }
+            plan.choose(duplicate, choice);
+        }
+        return keys;
+    }
+
     public static final class Conflict {
         public final Record here, there;
         public final boolean duplicate;

@@ -5,28 +5,55 @@ import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
+import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
+import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
+
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
+import androidx.appcompat.widget.AppCompatImageButton;
 import androidx.core.content.ContextCompat;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.lifecycle.DefaultLifecycleObserver;
+import androidx.lifecycle.Lifecycle;
+import androidx.lifecycle.LifecycleOwner;
+
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
+import com.google.zxing.BarcodeFormat;
 import com.watlis.app.data.SyncDocument;
 import com.watlis.app.data.SyncEngine;
 import com.watlis.app.data.WatlisDatabase;
 import com.watlis.app.data.WatlisRepository;
+import com.journeyapps.barcodescanner.BarcodeEncoder;
+import com.journeyapps.barcodescanner.ScanContract;
+import com.journeyapps.barcodescanner.ScanOptions;
 import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.IOException;
@@ -55,22 +82,28 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
     private volatile BluetoothSyncSession session;
     private volatile LanSyncSession lanSession;
     private LinearLayout bluetoothControls, networkControls;
-    private TextView bluetoothTab, networkTab, hostAddress, hostButton, connectButton;
-    private com.google.android.material.textfield.TextInputEditText joinAddress;
+    private TextView bluetoothTab, networkTab, hostAddress, hostButton, connectButton, scanButton, qrButton, securityCodeButton;
+    private TextInputEditText joinAddress;
     private ActivityResultLauncher<String> networkPermission;
     private Runnable pendingNetworkAction;
     private boolean networkMode, findingAddresses;
     private volatile CompletableFuture<Integer> decision;
     private Future<?> task;
     private boolean busy;
-    private androidx.appcompat.app.AlertDialog activeDialog;
+    private AlertDialog activeDialog;
     private ActivityResultLauncher<String> permission;
     private ActivityResultLauncher<Intent> enable;
     private ActivityResultLauncher<String> recoveryExport;
+    private ActivityResultLauncher<ScanOptions> qrScanner;
+
+    private static final String SYNC_PREFS = "sync_connection";
+    private static final String LAST_ENDPOINT = "last_lan_endpoint";
+    private static final String LAST_HOST_PORT = "last_lan_host_port";
+    private static final String SECURITY_CODE_ENABLED = "security_code_enabled";
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
-        androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES);
+        AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         WatlisDatabase db = WatlisDatabase.get(this);
         WatlisRepository repo = new WatlisRepository(db, CoverStore.get(this));
         engine = new SyncEngine(db, repo, getNoBackupFilesDir(), getFilesDir());
@@ -83,10 +116,19 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
             Runnable action = pendingNetworkAction; pendingNetworkAction = null;
             if (granted && action != null) {
                 // Permission results can arrive before onResume; do not lose the requested Connect action.
-                getLifecycle().addObserver(new androidx.lifecycle.DefaultLifecycleObserver() {
-                    @Override public void onResume(androidx.lifecycle.LifecycleOwner owner) { owner.getLifecycle().removeObserver(this); action.run(); }
+                getLifecycle().addObserver(new DefaultLifecycleObserver() {
+                    @Override public void onResume(LifecycleOwner owner) { owner.getLifecycle().removeObserver(this); action.run(); }
                 });
             } else if (!granted) status("Local network permission is needed for Wi-Fi/hotspot sync. Bluetooth is still available.");
+        });
+        qrScanner = registerForActivityResult(new ScanContract(), result -> {
+            if (result.getContents() == null) return;
+            try {
+                String address = SyncQr.endpoint(result.getContents());
+                joinAddress.setText(address); rememberEndpoint(address);
+                status("QR scanned. Connecting to " + address + "…");
+                requireNetwork(() -> startLan(false, address));
+            } catch (IOException error) { status("Could not use that QR code: " + message(error)); }
         });
         recoveryExport = registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), uri -> {
             if (uri == null) return;
@@ -100,17 +142,17 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
         page = column(); page.setPadding(dp(20), dp(16), dp(20), dp(24)); page.setBackgroundColor(BG);
         ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.addView(page); scroll.setBackgroundColor(BG);
         // Insets belong outside the scroll viewport, otherwise ScrollView can leave its last action clipped.
-        android.widget.FrameLayout frame = new android.widget.FrameLayout(this); frame.setBackgroundColor(BG);
-        frame.addView(scroll, new android.widget.FrameLayout.LayoutParams(-1, -1)); setContentView(frame);
-        androidx.core.view.ViewCompat.setOnApplyWindowInsetsListener(frame, (view, insets) -> {
-            androidx.core.graphics.Insets bars = insets.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars());
+        FrameLayout frame = new FrameLayout(this); frame.setBackgroundColor(BG);
+        frame.addView(scroll, new FrameLayout.LayoutParams(-1, -1)); setContentView(frame);
+        ViewCompat.setOnApplyWindowInsetsListener(frame, (view, insets) -> {
+            Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             view.setPadding(bars.left, bars.top, bars.right, bars.bottom); return insets;
         });
         LinearLayout header = new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
-        android.widget.ImageButton back = new androidx.appcompat.widget.AppCompatImageButton(this);
-        back.setImageResource(R.drawable.ic_arrow_back); back.setImageTintList(android.content.res.ColorStateList.valueOf(TEXT));
-        back.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x26FFFFFF), background(CARD), null));
-        back.setPadding(dp(12), dp(12), dp(12), dp(12)); back.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+        ImageButton back = new AppCompatImageButton(this);
+        back.setImageResource(R.drawable.ic_arrow_back); back.setImageTintList(ColorStateList.valueOf(TEXT));
+        back.setBackground(new RippleDrawable(ColorStateList.valueOf(0x26FFFFFF), background(CARD), null));
+        back.setPadding(dp(12), dp(12), dp(12), dp(12)); back.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
         back.setContentDescription("Back from sync"); back.setTooltipText("Back");
         back.setOnClickListener(v -> { if (busy) confirmLeave(); else finish(); });
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -127,12 +169,12 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
         LinearLayout instructions = card();
         add(instructions, text("Pair once. Review before applying.", 17, TEXT, true), 10);
         add(instructions, text("1. Pair your phone and tablet in Android Bluetooth settings.\n2. Open this screen in Watlis on both devices.\n3. Select each other. Tap Wait on one device, then Connect & sync on the other.", 14, MUTED, false), 12);
-        add(instructions, text("Competing edits and possible duplicates need your choice. Both devices approve the result. Keep this screen open until sync finishes.", 14, MUTED, false), 0);
+        add(instructions, text("Competing edits and possible duplicates need your choice. Non-conflicting data syncs automatically without extra approval. Keep this screen open until sync finishes.", 14, MUTED, false), 0);
         add(bluetoothControls, instructions, 16);
         add(bluetoothControls, button("Open Bluetooth settings", () -> {
             if (busy) return;
             try { startActivity(new Intent(Settings.ACTION_BLUETOOTH_SETTINGS)); }
-            catch (android.content.ActivityNotFoundException e) { status.setText(R.string.sync_settings_unavailable); }
+            catch (ActivityNotFoundException e) { status.setText(R.string.sync_settings_unavailable); }
         }), 10);
         refresh = button("Show paired devices", this::requestDevices); add(bluetoothControls, refresh, 16);
         networkControls = card(); add(page, networkControls, 16);
@@ -141,23 +183,28 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
         add(networkControls, button("Wi-Fi / hotspot settings", () -> {
             if (busy) return;
             try { startActivity(new Intent(Settings.ACTION_WIRELESS_SETTINGS)); }
-            catch (android.content.ActivityNotFoundException error) { status("Open Wi-Fi or hotspot from Android settings."); }
+            catch (ActivityNotFoundException error) { status("Open Wi-Fi or hotspot from Android settings."); }
         }), 10);
+        securityCodeButton = button(securityCodeButtonText(), this::toggleSecurityCode); add(networkControls, securityCodeButton, 10);
         hostButton = button("Host a sync", () -> requireNetwork(this::chooseHostAddress)); add(networkControls, hostButton, 10);
         hostAddress = text(getString(R.string.sync_host_placeholder), 14, ACCENT, true); hostAddress.setTextIsSelectable(true);
-        add(networkControls, hostAddress, 16);
-        com.google.android.material.textfield.TextInputLayout addressBox = new com.google.android.material.textfield.TextInputLayout(this);
-        addressBox.setBoxBackgroundMode(com.google.android.material.textfield.TextInputLayout.BOX_BACKGROUND_OUTLINE);
+        add(networkControls, hostAddress, 10);
+        qrButton = button("Show connection QR", this::showHostQr); qrButton.setVisibility(View.GONE); add(networkControls, qrButton, 16);
+        TextInputLayout addressBox = new TextInputLayout(this);
+        addressBox.setBoxBackgroundMode(TextInputLayout.BOX_BACKGROUND_OUTLINE);
         addressBox.setHint("Host address:port"); addressBox.setBoxBackgroundColor(BG);
-        joinAddress = new com.google.android.material.textfield.TextInputEditText(addressBox.getContext());
+        joinAddress = new TextInputEditText(addressBox.getContext());
         joinAddress.setSingleLine(true); joinAddress.setTextSize(16); joinAddress.setTextColor(TEXT);
-        joinAddress.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        joinAddress.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         addressBox.addView(joinAddress); add(networkControls, addressBox, 12);
-        if (state != null) joinAddress.setText(state.getString("lanAddress", ""));
+        String rememberedEndpoint = getSharedPreferences(SYNC_PREFS, MODE_PRIVATE).getString(LAST_ENDPOINT, "");
+        String restoredEndpoint = state == null ? "" : state.getString("lanAddress", "");
+        joinAddress.setText(restoredEndpoint.trim().isEmpty() ? rememberedEndpoint : restoredEndpoint);
+        scanButton = button("Scan host QR", this::scanHostQr); add(networkControls, scanButton, 8);
         connectButton = button("Connect & sync", () -> {
             String address = String.valueOf(joinAddress.getText()).trim();
             try { LanSyncSession.endpoint(address); } catch (IOException error) { addressBox.setError(error.getMessage()); return; }
-            addressBox.setError(null); requireNetwork(() -> startLan(false, address));
+            addressBox.setError(null); rememberEndpoint(address); requireNetwork(() -> startLan(false, address));
         }); add(networkControls, connectButton, 0);
         status = text(state == null ? "Ready when you are. No background scanning or internet upload." : "Previous connection closed. Reconnect safely to continue syncing.", 14, MUTED, false);
         status.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE); add(page, status, 16);
@@ -172,7 +219,7 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
             if (!engine.recoveryFile.isFile()) { status.setText(R.string.sync_no_recovery); return; }
             recoveryExport.launch("watlis-before-sync.json");
         }), 8);
-        getOnBackPressedDispatcher().addCallback(this, new androidx.activity.OnBackPressedCallback(true) {
+        getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { if (busy) confirmLeave(); else finish(); }
         });
         selectMode(state == null ? "wifi".equals(getIntent().getStringExtra("transport")) : state.getBoolean("networkMode"));
@@ -187,7 +234,7 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
     }
     private void requireNetwork(Runnable action) {
         if (busy) return;
-        if (android.os.Build.VERSION.SDK_INT >= 37 && ContextCompat.checkSelfPermission(this, "android.permission.ACCESS_LOCAL_NETWORK") != PackageManager.PERMISSION_GRANTED) {
+        if (Build.VERSION.SDK_INT >= 37 && ContextCompat.checkSelfPermission(this, "android.permission.ACCESS_LOCAL_NETWORK") != PackageManager.PERMISSION_GRANTED) {
             pendingNetworkAction = action; networkPermission.launch("android.permission.ACCESS_LOCAL_NETWORK");
         } else action.run();
     }
@@ -200,7 +247,7 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
                 List<String> addresses = LanSyncSession.localAddresses();
                 runOnUiThread(() -> {
                     findingAddresses = false; hostButton.setEnabled(!busy);
-                    if (busy || !networkMode || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) || isFinishing() || isDestroyed()) return;
+                    if (busy || !networkMode || !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED) || isFinishing() || isDestroyed()) return;
                     if (addresses.isEmpty()) { status("No local IPv4 address found. Connect to Wi-Fi or enable/join a hotspot, then try again."); return; }
                     if (addresses.size() == 1) startLan(true, addresses.get(0));
                     else new MaterialAlertDialogBuilder(this).setTitle("Choose Wi-Fi / hotspot address")
@@ -210,27 +257,77 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
             } catch (Exception error) { runOnUiThread(() -> { findingAddresses = false; hostButton.setEnabled(!busy); }); status("Could not read local addresses: " + message(error)); }
         });
     }
+    private boolean isSecurityCodeEnabled() {
+        return getSharedPreferences(SYNC_PREFS, MODE_PRIVATE).getBoolean(SECURITY_CODE_ENABLED, true);
+    }
+    private String securityCodeButtonText() {
+        return isSecurityCodeEnabled() ? "Security code: Active" : "Security code: OFF (Bypass)";
+    }
+    private void toggleSecurityCode() {
+        if (busy) return;
+        boolean next = !isSecurityCodeEnabled();
+        getSharedPreferences(SYNC_PREFS, MODE_PRIVATE).edit().putBoolean(SECURITY_CODE_ENABLED, next).apply();
+        if (securityCodeButton != null) securityCodeButton.setText(securityCodeButtonText());
+        status(next ? "Security code verification is active." : "Security code verification is OFF. Wi-Fi connections will bypass code confirmation.");
+    }
     private void startLan(boolean hosting, String address) {
-        if (busy || !networkMode || !getLifecycle().getCurrentState().isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return;
+        if (busy || !networkMode || !getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED)) return;
         busy = true; refresh.setEnabled(false); networkTab.setEnabled(false); bluetoothTab.setEnabled(false);
-        hostButton.setEnabled(false); connectButton.setEnabled(false);
+        hostButton.setEnabled(false); connectButton.setEnabled(false); scanButton.setEnabled(false);
+        if (securityCodeButton != null) securityCodeButton.setEnabled(false);
         devices.setVisibility(View.GONE); cancel.setVisibility(View.VISIBLE); joinAddress.setEnabled(false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         LanSyncSession current = new LanSyncSession(engine, this); lanSession = current;
+        int preferredPort = hosting ? getSharedPreferences(SYNC_PREFS, MODE_PRIVATE).getInt(LAST_HOST_PORT, 0) : 0;
         task = worker.submit(() -> {
-            try { current.run(hosting, address); }
+            try { current.run(hosting, address, preferredPort); }
             catch (Exception error) { if (lanSession == current) status("Sync did not finish: " + message(error)
                     + "\n\nCheck that both devices share Wi-Fi or a hotspot. Guest networks/VPNs may block device connections. Reconnect safely if one device already applied changes."); }
             finally { current.close(); runOnUiThread(() -> { if (lanSession == current) { lanSession = null; idle(); } }); }
         });
     }
     @Override public boolean verifyPeer(String code) throws Exception {
+        if (!isSecurityCodeEnabled()) return true;
         return ask("Compare security codes", code + "\n\nBoth screens must show EXACTLY the same code. Compare every group before continuing. If they differ, cancel. No collection data is shared until both devices confirm.",
                 "Codes match", null, null) == 0;
     }
     @Override public void listening(String address) {
-        runOnUiThread(() -> { if (isDestroyed() || !busy) return; hostAddress.setText(address);
+        rememberHostEndpoint(address);
+        runOnUiThread(() -> { if (isDestroyed() || !busy) return; hostAddress.setText(address); qrButton.setVisibility(View.VISIBLE);
             status.setText(getString(R.string.sync_host_waiting, address)); });
+    }
+
+    private void scanHostQr() {
+        if (busy) return;
+        ScanOptions options = new ScanOptions(); options.setDesiredBarcodeFormats(ScanOptions.QR_CODE);
+        options.setPrompt("Scan the host QR code"); options.setBeepEnabled(false); options.setOrientationLocked(false);
+        qrScanner.launch(options);
+    }
+
+    private void showHostQr() {
+        if (hostAddress == null) return;
+        String endpoint = String.valueOf(hostAddress.getText()).trim();
+        try { LanSyncSession.endpoint(endpoint); } catch (IOException error) { status("The host address is not ready: " + message(error)); return; }
+        try {
+            Bitmap bitmap = new BarcodeEncoder().encodeBitmap(SyncQr.payload(endpoint), BarcodeFormat.QR_CODE, dp(280), dp(280));
+            ImageView image = new ImageView(this); image.setImageBitmap(bitmap); image.setBackgroundColor(Color.WHITE);
+            image.setPadding(dp(12), dp(12), dp(12), dp(12)); image.setAdjustViewBounds(true);
+            LinearLayout body = column(); body.setGravity(Gravity.CENTER_HORIZONTAL); body.setPadding(dp(16), dp(8), dp(16), dp(8));
+            add(body, text("Scan this code on the other device. It will fill the address and start connecting.", 14, TEXT, false), 12);
+            body.addView(image, new LinearLayout.LayoutParams(dp(304), dp(304)));
+            new MaterialAlertDialogBuilder(this).setTitle("Scan to connect").setView(body).setNegativeButton("Close", null).show();
+        } catch (Exception error) { status("Could not create the sync QR code: " + message(error)); }
+    }
+
+    private void rememberEndpoint(String endpoint) {
+        getSharedPreferences(SYNC_PREFS, MODE_PRIVATE).edit().putString(LAST_ENDPOINT, endpoint).apply();
+    }
+
+    private void rememberHostEndpoint(String endpoint) {
+        try {
+            int port = LanSyncSession.endpoint(endpoint).getPort();
+            getSharedPreferences(SYNC_PREFS, MODE_PRIVATE).edit().putString(LAST_ENDPOINT, endpoint).putInt(LAST_HOST_PORT, port).apply();
+        } catch (IOException ignored) { }
     }
     @Override protected void onSaveInstanceState(Bundle state) {
         state.putBoolean("networkMode", networkMode); state.putString("lanAddress", String.valueOf(joinAddress.getText())); super.onSaveInstanceState(state);
@@ -296,34 +393,34 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
             plan.choose(duplicate, choice);
         }
         SyncDocument merged = plan.finish();
-        if (!plan.notices.isEmpty() && ask("Keep required categories", String.join("\n", plan.notices), "Continue", null, null) < 0)
-            throw new IOException("Sync review cancelled.");
         return merged;
     }
     @Override public boolean approve(SyncDocument local, SyncDocument remote, SyncDocument merged, boolean receiving) throws Exception {
+        if (!receiving || !SyncDocument.needsReview(local, remote, engine.actor())) return true;
+        Set<String> conflictKeys = SyncDocument.conflictKeys(local, remote, merged, engine.actor());
         int additions = 0, updates = 0, deletions = 0;
-        List<SyncDocument.Record> changes = new ArrayList<>();
-        for (SyncDocument.Record r : merged.records.values()) {
+        List<SyncDocument.Record> conflicts = new ArrayList<>();
+        for (String key : conflictKeys) {
+            SyncDocument.Record r = merged.records.get(key);
+            if (r == null) throw new IllegalArgumentException("Incomplete conflict proposal.");
             SyncDocument.Record before = local.records.get(r.key);
-            if (before == null ? r.deleted() : before.hash().equals(r.hash())) continue;
             if (r.key.startsWith("m:")) { if (r.deleted()) deletions++; else if (before == null || before.deleted()) additions++; else updates++; }
-            changes.add(r);
+            conflicts.add(r);
         }
-        String summary = additions + " titles added · " + updates + " updated · " + deletions + " deleted on this device.\n\n"
-                + (receiving ? "The other device reviewed the conflicts. Check its choices below before allowing changes." : "These choices will be sent to the other device for approval.")
-                + "\n\nA private recovery backup protects this device's previous collection. Original photo files are not deleted.";
-        if (changes.isEmpty()) summary += "\n\nNo collection changes on this device. Sync identities will be reconciled.";
-        int pages = Math.max(1, (changes.size() + 11) / 12), page = 0;
+        String summary = "Only conflicting records are shown. Non-conflicting records sync automatically.\n\n"
+                + additions + " conflicting titles added · " + updates + " updated · " + deletions + " deleted on this device."
+                + "\n\nThe other device already reviewed the choices. A private recovery backup protects this device's previous collection.";
+        int pages = Math.max(1, (conflicts.size() + 11) / 12), page = 0;
         while (page < pages) {
             StringBuilder details = new StringBuilder();
-            for (int i = page * 12; i < Math.min(changes.size(), (page + 1) * 12); i++) {
-                SyncDocument.Record r = changes.get(i), before = local.records.get(r.key);
+            for (int i = page * 12; i < Math.min(conflicts.size(), (page + 1) * 12); i++) {
+                SyncDocument.Record r = conflicts.get(i), before = local.records.get(r.key);
                 details.append("\n\n").append(r.key.startsWith("m:") ? "TITLE: " : "CATEGORY: ").append(r.label)
                         .append("\nBefore on this device\n").append(before == null ? "Not in this collection" : describe(before))
                         .append("\nAfter sync\n").append(describe(r));
             }
             int choice = ask(pages == 1 ? "Review sync" : "Review sync · " + (page + 1) + " / " + pages, summary + details,
-                    page + 1 < pages ? "Next changes" : receiving ? "Approve & sync" : "Send for approval", page > 0 ? "Previous changes" : null, null);
+                    page + 1 < pages ? "Next conflicts" : "Approve & sync", page > 0 ? "Previous conflicts" : null, null);
             if (choice < 0) return false;
             page += choice == 1 ? -1 : 1;
         }
@@ -343,7 +440,7 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
                 }
             };
             scroll.addView(body); builder.setView(scroll).setNegativeButton("Cancel", null);
-            activeDialog = builder.create(); androidx.appcompat.app.AlertDialog dialog = activeDialog;
+            activeDialog = builder.create(); AlertDialog dialog = activeDialog;
             int[] selection = {-1};
             String[] labels = { first, second, third };
             for (int i = 0; i < labels.length; i++) if (labels[i] != null) {
@@ -403,7 +500,8 @@ public final class BluetoothSyncActivity extends AppCompatActivity implements La
     private void idle() {
         busy = false; refresh.setEnabled(true); cancel.setVisibility(View.GONE); devices.setVisibility(networkMode ? View.GONE : View.VISIBLE);
         networkTab.setEnabled(true); bluetoothTab.setEnabled(true); joinAddress.setEnabled(true);
-        hostButton.setEnabled(!findingAddresses); connectButton.setEnabled(true);
+        hostButton.setEnabled(!findingAddresses); connectButton.setEnabled(true); scanButton.setEnabled(true); qrButton.setVisibility(View.GONE);
+        if (securityCodeButton != null) securityCodeButton.setEnabled(true);
         hostAddress.setText(R.string.sync_host_placeholder);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
     }
